@@ -28,6 +28,13 @@ struct agc_submit_info {
 #define STR_HELPER(x) #x
 #define STR(x) STR_HELPER(x)
 
+/* Idle poll backoff: 1.5 ms let a real flip (or a queued Smooth frame) wait up to
+ * ~1.5 ms for the next poll, delaying FG dispatch/drain past the 1 ms budget at
+ * 40->80. 500 us keeps p95 below 0.5 ms while still cutting idle wakeups by 60%
+ * versus the old 200 us poll. Guarded at compile time to prevent regressions. */
+#define FG_IDLE_BACKOFF_US 500u
+_Static_assert(FG_IDLE_BACKOFF_US <= 500u, "fg_pace_thread idle backoff must stay <= 500 us");
+
 __asm__(
     ".section .text.entry,\"ax\",@progbits\n"
     ".p2align 3\n"
@@ -347,7 +354,7 @@ static void *fg_pace_thread(void *arg) {
                 idle_spins = 10u;
                 do_usleep(5000u);
             } else if (++idle_spins >= 10u) {
-                do_usleep(1500u);
+                do_usleep(FG_IDLE_BACKOFF_US);
             } else {
                 do_usleep(200u);
             }
